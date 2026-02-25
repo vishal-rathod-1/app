@@ -1,0 +1,309 @@
+# 📡 RBAC API Endpoints Documentation
+
+This document describes all backend endpoints for:
+- User Management
+- Role Management
+- RBAC (Role-Based Access Control)
+
+Base Modules:
+- FastAPI
+- SQLAlchemy
+- RBAC Middleware (`require_admin`)
+- Default Role: `user`
+
+> 🔐 Note: Most role operations are restricted to ADMIN via `require_admin`.
+
+---
+
+# 👤 User Endpoints (`/users`)
+
+Tag: `Users`  
+Base Prefix: `/users`
+
+---
+
+## 1️⃣ Create User
+**POST** `/users/`
+
+### Description
+Creates a new user.  
+By default, the user role should be `user` unless explicitly provided.
+
+### Request Body
+```json
+{
+  "name": "John Doe",
+  "email": "john@example.com",
+  "password": "securepassword",
+  "role": "user"
+}
+```
+
+### Response
+```json
+{
+  "id": 1,
+  "name": "John Doe",
+  "email": "john@example.com",
+  "role": "user"
+}
+```
+
+### Notes
+- Email must be unique
+- Password is hashed using `hash_password()`
+
+---
+
+## 2️⃣ Get All Users
+**GET** `/users/`
+
+### Description
+Fetch all registered users from the database.
+
+### Access
+Public / Internal (can be restricted later)
+
+### Response
+```json
+[
+  {
+    "id": 1,
+    "name": "John",
+    "email": "john@example.com",
+    "role": "user"
+  }
+]
+```
+
+---
+
+## 3️⃣ Get Single User
+**GET** `/users/{user_id}`
+
+### Description
+Fetch details of a specific user by ID.
+
+### Path Parameters
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| user_id | int | ID of the user |
+
+### Errors
+- `404` → User not found
+
+---
+
+## 4️⃣ Update User
+**PUT** `/users/{user_id}`
+
+### Description
+Updates user details (name, email, password).
+
+### Request Body
+```json
+{
+  "name": "Updated Name",
+  "email": "updated@email.com",
+  "password": "newpassword"
+}
+```
+
+### Notes
+- Password is re-hashed before storing
+- Returns updated user object
+
+---
+
+## 5️⃣ Delete User (ADMIN ONLY) 🔥
+**DELETE** `/users/{user_id}?current_user_id={admin_id}`
+
+### Description
+Deletes a user from the system.  
+This operation is strictly restricted to ADMIN users.
+
+### Query Parameters
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| current_user_id | int | Yes | ID of the user performing the action |
+
+### RBAC Rules Implemented
+- Only users with role = `admin` can delete users
+- Admin cannot delete themselves
+- Target user must exist
+
+### Success Response
+```json
+{
+  "message": "User deleted successfully by admin"
+}
+```
+
+### Error Responses
+- `403` → Access denied (Not admin)
+- `404` → User not found
+- `400` → Admin cannot delete themselves
+
+---
+
+# 🎭 Role Endpoints (`/roles`)
+
+Tag: `Roles`  
+Base Prefix: `/roles`  
+Security: `require_admin` dependency (ADMIN only)
+
+---
+
+## 1️⃣ Create Role (ADMIN ONLY)
+**POST** `/roles/?current_user_id={admin_id}`
+
+### Description
+Creates a new role in the system.
+
+### Request Body
+```json
+{
+  "name": "moderator"
+}
+```
+
+### Validations
+- Role name must be unique
+- Duplicate roles are not allowed
+
+### Error
+- `400` → Role already exists
+
+---
+
+## 2️⃣ Assign Role to User (ADMIN ONLY) 🔥 VERY IMPORTANT
+**POST** `/roles/assign?current_user_id={admin_id}`
+
+### Description
+Assigns a role to a specific user using the `UserRole` mapping table.
+
+### Query Parameters
+| Parameter | Type | Required |
+|-----------|------|----------|
+| user_id | int | Yes |
+| role_id | int | Yes |
+| current_user_id | int | Yes |
+
+### Logic Implemented
+- Verifies user exists
+- Verifies role exists
+- Prevents duplicate role assignment
+- Creates mapping in `UserRole` table
+
+### Success Response
+```json
+{
+  "message": "Role 'admin' assigned to user 2"
+}
+```
+
+### Errors
+- `404` → User not found
+- `404` → Role not found
+- `400` → Role already assigned
+
+---
+
+## 3️⃣ Get All Roles (ADMIN ONLY)
+**GET** `/roles/?current_user_id={admin_id}`
+
+### Description
+Returns all available roles in the system.
+
+### Response
+```json
+[
+  {
+    "id": 1,
+    "name": "admin"
+  },
+  {
+    "id": 2,
+    "name": "user"
+  }
+]
+```
+
+---
+
+## 4️⃣ Update Role (ADMIN ONLY)
+**PUT** `/roles/{role_id}?current_user_id={admin_id}`
+
+### Description
+Updates the name of an existing role.
+
+### Path Parameters
+| Parameter | Type |
+|-----------|------|
+| role_id | int |
+
+### Request Body
+```json
+{
+  "name": "superadmin"
+}
+```
+
+### Errors
+- `404` → Role not found
+
+---
+
+## 5️⃣ Delete Role (ADMIN ONLY)
+**DELETE** `/roles/{role_id}?current_user_id={admin_id}`
+
+### Description
+Deletes a role from the system.
+
+### Validations
+- Role must exist before deletion
+
+### Success Response
+```json
+{
+  "message": "Role deleted successfully"
+}
+```
+
+### Errors
+- `404` → Role not found
+
+---
+
+# 🔐 RBAC Enforcement Logic
+
+## Admin Verification Methods Used
+1. `require_admin` dependency (for role routes)
+2. Manual role check in user deletion:
+```python
+if current_user.role != "admin":
+    raise HTTPException(status_code=403, detail="Access denied. admin role required")
+```
+
+---
+
+# 🧩 Default Role Behavior
+- Every new user is assigned role = `user`
+- Role assignment can be modified only by ADMIN
+- Multi-role mapping supported via `UserRole` table
+
+---
+
+# 🗄️ Related Tables (Implied from Code)
+- `User`
+- `Role`
+- `UserRole` (Mapping Table for RBAC)
+
+---
+
+# 🚀 Security Notes
+- Passwords are hashed using bcrypt via `hash_password`
+- Admin routes protected using RBAC dependency
+- Duplicate role assignments prevented
+- Self-deletion of admin restricted (best practice)
+- Database session handled safely with dependency injection
